@@ -1,5 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import ErrorBanner from '../components/ErrorBanner';
+import { ArchiveIcon, BudgetsIcon, PlusIcon } from '../components/icons';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  ProgressBar,
+  SkeletonRows,
+} from '../components/ui';
 import {
   Budget,
   Category,
@@ -14,6 +27,7 @@ import {
   updateCategory as updateCategoryRequest,
   upsertBudget,
 } from '../lib/api';
+import { budgetPercent, budgetStatus } from '../lib/budget';
 import { formatMinor, minorToMajorInput, parseMajorToMinor } from '../lib/money';
 
 export default function BudgetsPage() {
@@ -89,48 +103,74 @@ export default function BudgetsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold">Budgets</h2>
-          <p className="mt-1 text-sm text-slate-600">Plan monthly spending by category.</p>
-        </div>
-        <div className="flex items-end gap-3">
-          <label className="text-sm text-slate-600">
-            Month
-            <input
-              type="month"
-              value={period}
-              onChange={(event) => setPeriod(event.target.value)}
-              className="mt-1 block rounded border border-slate-300 bg-white px-3 py-2 text-slate-900"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => copyLastMonth.mutate()}
-            className="rounded bg-slate-800 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700"
-          >
-            Copy last month
-          </button>
-        </div>
-      </div>
-
-      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="font-medium">Monthly plan</h3>
-        {categories.isLoading || budgets.isLoading ? (
-          <p className="mt-4 text-sm text-slate-500">Loading your categories…</p>
-        ) : categories.data?.length === 0 ? (
-          <div className="mt-4 rounded border border-dashed border-slate-300 p-5 text-sm text-slate-600">
-            <p>You have no categories yet.</p>
-            <button
-              type="button"
-              onClick={() => defaults.mutate()}
-              className="mt-3 rounded bg-slate-800 px-3 py-2 font-medium text-white hover:bg-slate-700"
+      <PageHeader
+        title="Budgets"
+        description="Plan monthly spending by category."
+        actions={
+          <>
+            <Field label="Month">
+              <Input
+                type="month"
+                value={period}
+                onChange={(event) => setPeriod(event.target.value)}
+              />
+            </Field>
+            <Button
+              variant="secondary"
+              disabled={copyLastMonth.isPending}
+              onClick={() => copyLastMonth.mutate()}
             >
-              Create default categories
-            </button>
-          </div>
+              Copy last month
+            </Button>
+          </>
+        }
+      />
+      <ErrorBanner
+        error={
+          categories.error ??
+          budgets.error ??
+          progress.error ??
+          createCategory.error ??
+          defaults.error ??
+          updateCategory.error ??
+          updateBudget.error ??
+          copyLastMonth.error
+        }
+      />
+
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+          <h3 className="font-semibold">Monthly plan</h3>
+          {(categories.data?.length ?? 0) > 0 && (
+            <div className="w-full max-w-xs">
+              <div className="tabular mb-1.5 text-right text-sm text-slate-600">
+                <span className="font-semibold text-slate-900">
+                  {formatMinor(totalSpent, 'USD')}
+                </span>{' '}
+                spent / {formatMinor(totalBudgeted, 'USD')} budgeted
+              </div>
+              <ProgressBar
+                percent={budgetPercent(totalSpent, totalBudgeted)}
+                status={budgetStatus(totalSpent, totalBudgeted)}
+              />
+            </div>
+          )}
+        </div>
+        {categories.isLoading || budgets.isLoading ? (
+          <SkeletonRows rows={4} />
+        ) : categories.data?.length === 0 ? (
+          <EmptyState
+            icon={<BudgetsIcon />}
+            title="You have no categories yet"
+            description="Create the default set to start budgeting, or add your own below."
+            action={
+              <Button disabled={defaults.isPending} onClick={() => defaults.mutate()}>
+                Create default categories
+              </Button>
+            }
+          />
         ) : (
-          <div className="mt-4 divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 px-6">
             {(categories.data ?? []).map((category) => (
               <BudgetRow
                 key={category.id}
@@ -143,19 +183,12 @@ export default function BudgetsPage() {
                 onUpdate={(body) => updateCategory.mutate({ id: category.id, body })}
               />
             ))}
-            <div className="flex justify-between pt-4 text-sm font-semibold">
-              <span>Total</span>
-              <span>
-                {formatMinor(totalSpent, 'USD')} spent / {formatMinor(totalBudgeted, 'USD')}{' '}
-                budgeted
-              </span>
-            </div>
           </div>
         )}
-      </section>
+      </Card>
 
-      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="font-medium">Manage categories</h3>
+      <Card className="p-6">
+        <h3 className="font-semibold">Add a category</h3>
         <form
           className="mt-4 flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
@@ -163,32 +196,27 @@ export default function BudgetsPage() {
             if (newName.trim()) createCategory.mutate();
           }}
         >
-          <label className="text-sm text-slate-600">
-            New category
-            <input
+          <Field label="Name" className="min-w-56 flex-1 sm:flex-none">
+            <Input
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
-              className="mt-1 block rounded border border-slate-300 px-3 py-2"
               placeholder="Category name"
             />
-          </label>
-          <label className="text-sm text-slate-600">
-            Color
+          </Field>
+          <Field label="Color">
             <input
               type="color"
               value={newColor}
               onChange={(event) => setNewColor(event.target.value)}
-              className="mt-1 block h-10 w-14 rounded border border-slate-300 bg-white p-1"
+              className="block h-[38px] w-14 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
             />
-          </label>
-          <button
-            type="submit"
-            className="rounded bg-slate-800 px-3 py-2 text-sm font-medium text-white"
-          >
+          </Field>
+          <Button type="submit" disabled={createCategory.isPending}>
+            <PlusIcon className="h-4 w-4" />
             Add category
-          </button>
+          </Button>
         </form>
-      </section>
+      </Card>
     </div>
   );
 }
@@ -212,70 +240,61 @@ function BudgetRow({
   useEffect(() => {
     setAmount(minorToMajorInput(budgeted));
   }, [budgeted]);
-  const ratio = budgeted > 0 ? Math.min((spent / budgeted) * 100, 100) : spent > 0 ? 100 : 0;
-  const overBudget = spent > budgeted;
+  const status = budgetStatus(spent, budgeted);
   return (
     <div className="space-y-3 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-48 items-center gap-2">
-          <span
-            className="h-3 w-3 rounded-full"
-            style={{ backgroundColor: category.color ?? '#64748b' }}
+          <input
+            type="color"
+            value={category.color ?? '#64748b'}
+            onChange={(event) => onUpdate({ color: event.target.value })}
+            className="h-7 w-7 shrink-0 cursor-pointer rounded-full border border-slate-200 bg-white p-0.5"
+            aria-label={`Color for ${category.name}`}
           />
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
             onBlur={() => name.trim() && name !== category.name && onUpdate({ name: name.trim() })}
-            className="min-w-0 rounded border border-transparent px-1 py-1 font-medium hover:border-slate-300 focus:border-slate-400"
+            aria-label={`Name for ${category.name}`}
+            className="min-w-0 rounded-lg border border-transparent px-2 py-1 font-medium hover:border-slate-300 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
-          <input
-            type="color"
-            value={category.color ?? '#64748b'}
-            onChange={(event) => onUpdate({ color: event.target.value })}
-            className="h-7 w-8 rounded border border-slate-300 bg-white p-0.5"
-            aria-label={`Color for ${category.name}`}
-          />
-          <button
-            type="button"
-            onClick={() => onUpdate({ archived: true })}
-            className="text-xs text-slate-500 hover:text-slate-900"
-          >
+          <Button size="sm" variant="ghost" onClick={() => onUpdate({ archived: true })}>
+            <ArchiveIcon className="h-4 w-4" />
             Archive
-          </button>
+          </Button>
         </div>
-        <label className="text-sm text-slate-600">
+        <label className="flex items-center gap-2 text-sm text-slate-600">
           Budget
-          <input
+          <Input
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             onBlur={() => {
               try {
-                onBudgetChange(parseMajorToMinor(amount));
+                const next = parseMajorToMinor(amount);
+                if (next !== budgeted) onBudgetChange(next);
               } catch {
                 setAmount(minorToMajorInput(budgeted));
               }
             }}
-            className="ml-2 w-28 rounded border border-slate-300 px-2 py-1 text-right text-slate-900"
+            className="tabular w-28 py-1 text-right"
             inputMode="decimal"
             aria-label={`Budget for ${category.name}`}
           />
         </label>
       </div>
       <div>
-        <div className="mb-1 flex justify-between text-xs text-slate-500">
+        <div className="tabular mb-1.5 flex items-center justify-between text-xs text-slate-500">
           <span>{formatMinor(spent, 'USD')} spent</span>
-          <span className={overBudget ? 'font-semibold text-red-700' : ''}>
-            {overBudget
-              ? 'Over budget'
-              : `${formatMinor(Math.max(budgeted - spent, 0), 'USD')} remaining`}
-          </span>
+          {status === 'over' ? (
+            <Badge tone="expense">Over budget</Badge>
+          ) : (
+            <span className={status === 'warning' ? 'font-medium text-warning-700' : ''}>
+              {formatMinor(Math.max(budgeted - spent, 0), 'USD')} remaining
+            </span>
+          )}
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-          <div
-            className={`h-full rounded-full ${overBudget ? 'bg-red-600' : 'bg-slate-700'}`}
-            style={{ width: `${ratio}%` }}
-          />
-        </div>
+        <ProgressBar percent={budgetPercent(spent, budgeted)} status={status} />
       </div>
     </div>
   );

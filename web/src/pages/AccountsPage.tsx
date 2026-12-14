@@ -1,6 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import ErrorBanner from '../components/ErrorBanner';
+import { AccountsIcon, ArchiveIcon, PencilIcon, PlusIcon } from '../components/icons';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  SkeletonRows,
+} from '../components/ui';
 import {
   createAccount,
   listAccounts,
@@ -10,9 +23,17 @@ import {
 } from '../lib/api';
 import { formatMinor, parseMajorToMinor } from '../lib/money';
 
+const accountTypeLabels: Record<AccountType, string> = {
+  CHECKING: 'Checking',
+  SAVINGS: 'Savings',
+  CREDIT_CARD: 'Credit card',
+  CASH: 'Cash',
+};
+
 export default function AccountsPage() {
   const queryClient = useQueryClient();
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('CHECKING');
   const [currency, setCurrency] = useState('USD');
@@ -35,6 +56,7 @@ export default function AccountsPage() {
       setName('');
       setOpeningBalance('');
       setFormError('');
+      setIsAdding(false);
       invalidateAccounts();
     },
   });
@@ -47,8 +69,15 @@ export default function AccountsPage() {
     },
   });
 
+  function closeAdd() {
+    setIsAdding(false);
+    setFormError('');
+    create.reset();
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setFormError('');
     try {
       create.mutate({
         name,
@@ -68,140 +97,162 @@ export default function AccountsPage() {
 
   return (
     <section className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-semibold">Accounts</h2>
-        <p className="mt-1 text-slate-600">Manage your accounts and balances.</p>
-      </div>
-      <ErrorBanner error={accounts.error ?? create.error ?? update.error} />
-      {formError && <ErrorBanner error={new Error(formError)} />}
+      <PageHeader
+        title="Accounts"
+        description="Manage your accounts and balances."
+        actions={
+          <Button onClick={() => setIsAdding(true)}>
+            <PlusIcon className="h-4 w-4" />
+            Add account
+          </Button>
+        }
+      />
+      <ErrorBanner error={accounts.error ?? update.error} />
 
-      <form className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm" onSubmit={submit}>
-        <h3 className="text-lg font-semibold">Add account</h3>
-        <div className="mt-4 grid gap-4 md:grid-cols-4">
-          <label className="text-sm">
-            Name
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              required
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <label className="text-sm">
-            Type
-            <select
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              value={type}
-              onChange={(event) => setType(event.target.value as AccountType)}
-            >
-              <option value="CHECKING">Checking</option>
-              <option value="SAVINGS">Savings</option>
-              <option value="CREDIT_CARD">Credit card</option>
-              <option value="CASH">Cash</option>
-            </select>
-          </label>
-          <label className="text-sm">
-            Currency
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2 uppercase"
-              maxLength={3}
-              required
-              value={currency}
-              onChange={(event) => setCurrency(event.target.value)}
-            />
-          </label>
-          <label className="text-sm">
-            Opening balance
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              inputMode="decimal"
-              placeholder="0.00"
-              value={openingBalance}
-              onChange={(event) => setOpeningBalance(event.target.value)}
-            />
-          </label>
-        </div>
-        <button
-          className="mt-4 rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-          disabled={create.isPending}
-          type="submit"
-        >
-          {create.isPending ? 'Adding…' : 'Add account'}
-        </button>
-      </form>
-
-      <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-lg font-semibold">Your accounts</h3>
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+          <h3 className="font-semibold">Your accounts</h3>
           <label className="flex items-center gap-2 text-sm text-slate-600">
             <input
               type="checkbox"
+              className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
               checked={includeArchived}
               onChange={(event) => setIncludeArchived(event.target.checked)}
             />
             Include archived
           </label>
         </div>
-        {accounts.isLoading && <p className="mt-6 text-slate-600">Loading accounts…</p>}
+        {accounts.isLoading && <SkeletonRows rows={3} />}
         {!accounts.isLoading && accounts.data?.length === 0 && (
-          <p className="mt-6 text-slate-600">No accounts yet. Add one above to get started.</p>
+          <EmptyState
+            icon={<AccountsIcon />}
+            title="No accounts yet"
+            description="Add your first account to start recording transactions against it."
+            action={<Button onClick={() => setIsAdding(true)}>Add account</Button>}
+          />
         )}
-        <div className="mt-4 divide-y divide-slate-200">
+        <ul className="divide-y divide-slate-100">
           {accounts.data?.map((account) => (
-            <div
-              className="flex flex-wrap items-center justify-between gap-4 py-4"
+            <li
+              className="flex flex-wrap items-center justify-between gap-4 px-6 py-4"
               key={account.id}
             >
-              <div className="min-w-0">
-                {renamingId === account.id ? (
-                  <form
-                    className="flex gap-2"
-                    onSubmit={(event) => submitRename(event, account.id)}
-                  >
-                    <input
-                      className="rounded border border-slate-300 px-2 py-1"
-                      value={rename}
-                      onChange={(event) => setRename(event.target.value)}
-                      autoFocus
-                    />
-                    <button className="text-sm font-medium text-slate-900" type="submit">
-                      Save
-                    </button>
-                  </form>
-                ) : (
-                  <p className="font-medium">{account.name}</p>
-                )}
-                <p className="text-sm text-slate-600">
-                  {account.type.replace('_', ' ')} · {account.currency}
-                  {account.archived ? ' · Archived' : ''}
-                </p>
+              <div className="flex min-w-0 items-center gap-4">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                  <AccountsIcon />
+                </span>
+                <div className="min-w-0">
+                  {renamingId === account.id ? (
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={(event) => submitRename(event, account.id)}
+                    >
+                      <Input
+                        className="w-48 py-1"
+                        aria-label="Account name"
+                        value={rename}
+                        onChange={(event) => setRename(event.target.value)}
+                        autoFocus
+                      />
+                      <Button size="sm" type="submit">
+                        Save
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setRenamingId(null)}>
+                        Cancel
+                      </Button>
+                    </form>
+                  ) : (
+                    <p className="truncate font-medium">{account.name}</p>
+                  )}
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <Badge tone="brand">{accountTypeLabels[account.type]}</Badge>
+                    <span>{account.currency}</span>
+                    {account.archived && <Badge>Archived</Badge>}
+                  </div>
+                </div>
               </div>
-              <div className="flex items-center gap-3">
-                <p className="font-medium">{formatMinor(account.balanceMinor, account.currency)}</p>
-                <button
-                  className="text-sm text-slate-600 underline"
+              <div className="flex items-center gap-2">
+                <p
+                  className={`tabular mr-2 text-lg font-semibold ${account.balanceMinor < 0 ? 'text-expense-700' : ''}`}
+                >
+                  {formatMinor(account.balanceMinor, account.currency)}
+                </p>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => {
                     setRenamingId(account.id);
                     setRename(account.name);
                   }}
-                  type="button"
                 >
+                  <PencilIcon className="h-4 w-4" />
                   Rename
-                </button>
-                <button
-                  className="text-sm text-slate-600 underline"
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() =>
                     update.mutate({ id: account.id, patch: { archived: !account.archived } })
                   }
-                  type="button"
                 >
+                  <ArchiveIcon className="h-4 w-4" />
                   {account.archived ? 'Unarchive' : 'Archive'}
-                </button>
+                </Button>
               </div>
-            </div>
+            </li>
           ))}
-        </div>
-      </div>
+        </ul>
+      </Card>
+
+      <Modal open={isAdding} title="Add account" onClose={closeAdd}>
+        <form className="space-y-4" onSubmit={submit}>
+          <ErrorBanner error={formError ? new Error(formError) : create.error} />
+          <Field label="Name">
+            <Input
+              required
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Type">
+              <Select value={type} onChange={(event) => setType(event.target.value as AccountType)}>
+                {Object.entries(accountTypeLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Currency">
+              <Input
+                className="uppercase"
+                maxLength={3}
+                required
+                value={currency}
+                onChange={(event) => setCurrency(event.target.value)}
+              />
+            </Field>
+          </div>
+          <Field label="Opening balance">
+            <Input
+              inputMode="decimal"
+              placeholder="0.00"
+              value={openingBalance}
+              onChange={(event) => setOpeningBalance(event.target.value)}
+            />
+          </Field>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={closeAdd}>
+              Cancel
+            </Button>
+            <Button disabled={create.isPending} type="submit">
+              {create.isPending ? 'Adding…' : 'Add account'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </section>
   );
 }
