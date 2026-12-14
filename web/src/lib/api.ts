@@ -48,7 +48,8 @@ export async function api<T = unknown>(
     }
     throw new ApiError(message, response.status);
   }
-  return (await response.json()) as T;
+  const text = await response.text();
+  return text ? (JSON.parse(text) as T) : null;
 }
 
 export type AccountType = 'CHECKING' | 'SAVINGS' | 'CREDIT_CARD' | 'CASH';

@@ -206,7 +206,7 @@ export default function AccountsPage() {
 
       <Modal open={isAdding} title="Add account" onClose={closeAdd}>
         <form className="space-y-4" onSubmit={submit}>
-          <ErrorBanner error={formError ? new Error(formError) : create.error} />
+          <ErrorBanner message={formError} error={create.error} />
           <Field label="Name">
             <Input
               required

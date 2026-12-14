@@ -407,7 +407,7 @@ export default function TransactionsPage() {
         onClose={closeForm}
       >
         <form className="space-y-4" onSubmit={submit}>
-          <ErrorBanner error={formError ? new Error(formError) : save.error} />
+          <ErrorBanner message={formError} error={save.error} />
           <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1" role="group">
             {(['EXPENSE', 'INCOME'] as const).map((direction) => (
               <button
