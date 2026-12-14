@@ -1,10 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent } from 'react';
 import ErrorBanner from '../components/ErrorBanner';
+import { PencilIcon, PlusIcon, TransactionsIcon, TrashIcon } from '../components/icons';
+import {
+  Badge,
+  Button,
+  Card,
+  ColorDot,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  SkeletonRows,
+} from '../components/ui';
 import {
   createTransaction,
   deleteTransaction,
   listAccounts,
+  listCategories,
   listTransactions,
   queryKeys,
   getTransactionSummary,
@@ -52,6 +67,7 @@ export default function TransactionsPage() {
   const [filters, setFilters] = useState(initialFilters);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const accounts = useQuery({
     queryKey: queryKeys.accounts(false),
@@ -66,6 +82,11 @@ export default function TransactionsPage() {
     queryKey: queryKeys.transactionSummary(summaryRange),
     queryFn: () => getTransactionSummary(summaryRange),
   });
+  const categories = useQuery({ queryKey: ['categories'], queryFn: () => listCategories() });
+  const categoriesById = useMemo(
+    () => new Map(categories.data?.map((category) => [category.id, category])),
+    [categories.data],
+  );
   const accountNames = useMemo(
     () => new Map(accounts.data?.map((account) => [account.id, account.name])),
     [accounts.data],
@@ -74,6 +95,8 @@ export default function TransactionsPage() {
     void queryClient.invalidateQueries({ queryKey: ['transactions'] });
     void queryClient.invalidateQueries({ queryKey: ['accounts'] });
     void queryClient.invalidateQueries({ queryKey: ['transactionSummary'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    void queryClient.invalidateQueries({ queryKey: ['budget-progress'] });
   };
   const save = useMutation({
     mutationFn: (input: { id?: string; transaction: ReturnType<typeof toInput> }) =>
@@ -84,6 +107,7 @@ export default function TransactionsPage() {
       setForm(emptyForm());
       setEditingId(null);
       setFormError('');
+      setIsFormOpen(false);
       invalidateAll();
     },
   });
@@ -112,8 +136,24 @@ export default function TransactionsPage() {
     };
   }
 
+  function closeForm() {
+    setIsFormOpen(false);
+    setEditingId(null);
+    setForm(emptyForm());
+    setFormError('');
+    save.reset();
+  }
+
+  function startAdd() {
+    setEditingId(null);
+    setForm(emptyForm());
+    setFormError('');
+    setIsFormOpen(true);
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setFormError('');
     try {
       save.mutate({ id: editingId ?? undefined, transaction: toInput() });
     } catch (error) {
@@ -133,6 +173,7 @@ export default function TransactionsPage() {
       description: transaction.description,
     });
     setFormError('');
+    setIsFormOpen(true);
   }
 
   function updateFilter<K extends keyof TransactionFilters>(key: K, value: TransactionFilters[K]) {
@@ -143,146 +184,59 @@ export default function TransactionsPage() {
     }));
   }
 
+  const totals: { label: string; value: number; tone: string }[] = [
+    { label: 'Expenses', value: summary.data?.totalExpenseMinor ?? 0, tone: 'text-expense-700' },
+    { label: 'Income', value: summary.data?.totalIncomeMinor ?? 0, tone: 'text-income-700' },
+    {
+      label: 'Net',
+      value: summary.data?.netMinor ?? 0,
+      tone: (summary.data?.netMinor ?? 0) < 0 ? 'text-expense-700' : 'text-income-700',
+    },
+  ];
+
   return (
     <section className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-semibold">Transactions</h2>
-        <p className="mt-1 text-slate-600">Track income and expenses in one place.</p>
-      </div>
-      <ErrorBanner
-        error={transactions.error ?? summary.error ?? accounts.error ?? save.error ?? remove.error}
+      <PageHeader
+        title="Transactions"
+        description="Track income and expenses in one place."
+        actions={
+          <Button onClick={startAdd}>
+            <PlusIcon className="h-4 w-4" />
+            Add transaction
+          </Button>
+        }
       />
-      {formError && <ErrorBanner error={new Error(formError)} />}
+      <ErrorBanner error={transactions.error ?? summary.error ?? accounts.error ?? remove.error} />
 
-      <form className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm" onSubmit={submit}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-lg font-semibold">
-            {editingId ? 'Edit transaction' : 'Add transaction'}
-          </h3>
-          {editingId && (
-            <button
-              className="text-sm text-slate-600 underline"
-              onClick={() => {
-                setEditingId(null);
-                setForm(emptyForm());
-              }}
-              type="button"
-            >
-              Cancel edit
-            </button>
-          )}
-        </div>
-        <div className="mt-4 grid gap-4 md:grid-cols-4">
-          <label className="text-sm">
-            Account
-            <select
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              required
-              value={form.accountId}
-              onChange={(event) => setForm({ ...form, accountId: event.target.value })}
-            >
-              <option value="">Choose an account</option>
-              {accounts.data?.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm">
-            Direction
-            <select
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              value={form.direction}
-              onChange={(event) => setForm({ ...form, direction: event.target.value as Direction })}
-            >
-              <option value="EXPENSE">Expense</option>
-              <option value="INCOME">Income</option>
-            </select>
-          </label>
-          <label className="text-sm">
-            Amount
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              inputMode="decimal"
-              placeholder="0.00"
-              required
-              value={form.amount}
-              onChange={(event) => setForm({ ...form, amount: event.target.value })}
-            />
-          </label>
-          <label className="text-sm">
-            Currency
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2 uppercase"
-              maxLength={3}
-              required
-              value={form.currency}
-              onChange={(event) => setForm({ ...form, currency: event.target.value })}
-            />
-          </label>
-          <label className="text-sm">
-            Date
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              required
-              type="date"
-              value={form.occurredOn}
-              onChange={(event) => setForm({ ...form, occurredOn: event.target.value })}
-            />
-          </label>
-          <label className="text-sm">
-            Category ID
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              value={form.categoryId}
-              onChange={(event) => setForm({ ...form, categoryId: event.target.value })}
-            />
-          </label>
-          <label className="text-sm md:col-span-2">
-            Description
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              required
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </label>
-        </div>
-        <button
-          className="mt-4 rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-          disabled={save.isPending}
-          type="submit"
-        >
-          {save.isPending ? 'Saving…' : editingId ? 'Save changes' : 'Add transaction'}
-        </button>
-      </form>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {totals.map(({ label, value, tone }) => (
+          <Card className="p-5" key={label}>
+            <p className="text-sm text-slate-500">{label}</p>
+            <p className={`tabular mt-1 text-2xl font-semibold ${tone}`}>
+              {formatMinor(value, 'USD')}
+            </p>
+          </Card>
+        ))}
+      </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <h3 className="text-lg font-semibold">Filters</h3>
-        <div className="mt-4 grid gap-4 md:grid-cols-6">
-          <label className="text-sm">
-            From
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+      <Card className="p-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <Field label="From">
+            <Input
               type="date"
               value={filters.from}
               onChange={(event) => updateFilter('from', event.target.value)}
             />
-          </label>
-          <label className="text-sm">
-            To
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+          </Field>
+          <Field label="To">
+            <Input
               type="date"
               value={filters.to}
               onChange={(event) => updateFilter('to', event.target.value)}
             />
-          </label>
-          <label className="text-sm">
-            Account
-            <select
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+          </Field>
+          <Field label="Account">
+            <Select
               value={filters.accountId}
               onChange={(event) => updateFilter('accountId', event.target.value)}
             >
@@ -292,141 +246,263 @@ export default function TransactionsPage() {
                   {account.name}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-sm">
-            Direction
-            <select
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+            </Select>
+          </Field>
+          <Field label="Direction">
+            <Select
               value={filters.direction}
               onChange={(event) => updateFilter('direction', event.target.value)}
             >
               <option value="">All directions</option>
               <option value="EXPENSE">Expenses</option>
               <option value="INCOME">Income</option>
-            </select>
-          </label>
-          <label className="text-sm md:col-span-2">
-            Category ID
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+            </Select>
+          </Field>
+          <Field label="Category">
+            <Select
               value={filters.categoryId}
               onChange={(event) => updateFilter('categoryId', event.target.value)}
-            />
-          </label>
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-3">
-        {[
-          ['Expenses', summary.data?.totalExpenseMinor ?? 0],
-          ['Income', summary.data?.totalIncomeMinor ?? 0],
-          ['Net', summary.data?.netMinor ?? 0],
-        ].map(([label, value]) => (
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm" key={label}>
-            <p className="text-sm text-slate-600">{label}</p>
-            <p className="mt-2 text-xl font-semibold">{formatMinor(Number(value), 'USD')}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
-        {transactions.isLoading ? (
-          <p className="p-6 text-slate-600">Loading transactions…</p>
-        ) : transactions.data?.items.length === 0 ? (
-          <p className="p-6 text-slate-600">No transactions match these filters.</p>
-        ) : (
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-4 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">Description</th>
-                <th className="px-4 py-3 font-medium">Account</th>
-                <th className="px-4 py-3 font-medium">Category ID</th>
-                <th className="px-4 py-3 text-right font-medium">Amount</th>
-                <th className="px-4 py-3 font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {transactions.data?.items.map((transaction) => (
-                <tr key={transaction.id}>
-                  <td className="whitespace-nowrap px-4 py-3">{transaction.occurredOn}</td>
-                  <td className="px-4 py-3">{transaction.description}</td>
-                  <td className="px-4 py-3">
-                    {accountNames.get(transaction.accountId) ?? 'Unknown'}
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">{transaction.categoryId ?? '—'}</td>
-                  <td
-                    className={`whitespace-nowrap px-4 py-3 text-right ${
-                      transaction.direction === 'EXPENSE' ? 'text-slate-900' : 'text-emerald-700'
-                    }`}
-                  >
-                    {formatMinor(
-                      signedMinor(transaction.direction, transaction.amountMinor),
-                      transaction.currency,
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <button
-                      className="mr-3 text-slate-600 underline"
-                      onClick={() => startEdit(transaction)}
-                      type="button"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      className="text-slate-600 underline"
-                      onClick={() => {
-                        if (window.confirm('Delete this transaction?'))
-                          remove.mutate(transaction.id);
-                      }}
-                      type="button"
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
+            >
+              <option value="">All categories</option>
+              {categories.data?.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
               ))}
-            </tbody>
-          </table>
+            </Select>
+          </Field>
+        </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        {transactions.isLoading ? (
+          <SkeletonRows rows={5} />
+        ) : transactions.data?.items.length === 0 ? (
+          <EmptyState
+            icon={<TransactionsIcon />}
+            title="No transactions match these filters"
+            description="Add a transaction or widen the filters above."
+            action={<Button onClick={startAdd}>Add transaction</Button>}
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-5 py-3 font-medium">Date</th>
+                  <th className="px-5 py-3 font-medium">Description</th>
+                  <th className="px-5 py-3 font-medium">Account</th>
+                  <th className="px-5 py-3 font-medium">Category</th>
+                  <th className="px-5 py-3 text-right font-medium">Amount</th>
+                  <th className="px-5 py-3 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {transactions.data?.items.map((transaction) => {
+                  const category = transaction.categoryId
+                    ? categoriesById.get(transaction.categoryId)
+                    : undefined;
+                  const isIncome = transaction.direction === 'INCOME';
+                  return (
+                    <tr key={transaction.id} className="hover:bg-slate-50/70">
+                      <td className="tabular whitespace-nowrap px-5 py-3 text-slate-600">
+                        {transaction.occurredOn}
+                      </td>
+                      <td className="px-5 py-3 font-medium">{transaction.description}</td>
+                      <td className="px-5 py-3 text-slate-600">
+                        {accountNames.get(transaction.accountId) ?? 'Unknown'}
+                      </td>
+                      <td className="px-5 py-3">
+                        {transaction.categoryId ? (
+                          <Badge>
+                            <ColorDot color={category?.color} />
+                            {category?.name ?? 'Archived category'}
+                          </Badge>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td
+                        className={`tabular whitespace-nowrap px-5 py-3 text-right font-semibold ${
+                          isIncome ? 'text-income-700' : 'text-expense-700'
+                        }`}
+                      >
+                        {isIncome ? '+' : ''}
+                        {formatMinor(
+                          signedMinor(transaction.direction, transaction.amountMinor),
+                          transaction.currency,
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-3 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Edit ${transaction.description}`}
+                          onClick={() => startEdit(transaction)}
+                        >
+                          <PencilIcon className="h-4 w-4" />
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          aria-label={`Delete ${transaction.description}`}
+                          onClick={() => {
+                            if (window.confirm('Delete this transaction?'))
+                              remove.mutate(transaction.id);
+                          }}
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
-        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-sm text-slate-600">
           <span>{transactions.data?.total ?? 0} total transactions</span>
           <div className="flex items-center gap-3">
-            <label>
+            <label className="flex items-center gap-2">
               Page size
-              <select
-                className="ml-2 rounded border border-slate-300 px-2 py-1"
+              <Select
+                className="w-20 py-1"
                 value={filters.size}
                 onChange={(event) => updateFilter('size', Number(event.target.value))}
               >
                 <option value={25}>25</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
-              </select>
+              </Select>
             </label>
-            <button
-              className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+            <Button
+              size="sm"
+              variant="secondary"
               disabled={filters.page === 0}
               onClick={() => updateFilter('page', filters.page - 1)}
-              type="button"
             >
               Previous
-            </button>
+            </Button>
             <span>Page {filters.page + 1}</span>
-            <button
-              className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+            <Button
+              size="sm"
+              variant="secondary"
               disabled={
                 !transactions.data || (filters.page + 1) * filters.size >= transactions.data.total
               }
               onClick={() => updateFilter('page', filters.page + 1)}
-              type="button"
             >
               Next
-            </button>
+            </Button>
           </div>
         </div>
-      </div>
+      </Card>
+
+      <Modal
+        open={isFormOpen}
+        title={editingId ? 'Edit transaction' : 'Add transaction'}
+        onClose={closeForm}
+      >
+        <form className="space-y-4" onSubmit={submit}>
+          <ErrorBanner error={formError ? new Error(formError) : save.error} />
+          <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1" role="group">
+            {(['EXPENSE', 'INCOME'] as const).map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                aria-pressed={form.direction === direction}
+                onClick={() => setForm({ ...form, direction })}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                  form.direction === direction
+                    ? direction === 'INCOME'
+                      ? 'bg-white text-income-700 shadow-sm'
+                      : 'bg-white text-expense-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {direction === 'INCOME' ? 'Income' : 'Expense'}
+              </button>
+            ))}
+          </div>
+          <Field label="Description">
+            <Input
+              required
+              autoFocus
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+            />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Amount">
+              <Input
+                inputMode="decimal"
+                placeholder="0.00"
+                required
+                value={form.amount}
+                onChange={(event) => setForm({ ...form, amount: event.target.value })}
+              />
+            </Field>
+            <Field label="Currency">
+              <Input
+                className="uppercase"
+                maxLength={3}
+                required
+                value={form.currency}
+                onChange={(event) => setForm({ ...form, currency: event.target.value })}
+              />
+            </Field>
+            <Field label="Account">
+              <Select
+                required
+                value={form.accountId}
+                onChange={(event) => setForm({ ...form, accountId: event.target.value })}
+              >
+                <option value="">Choose an account</option>
+                {accounts.data?.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Category">
+              <Select
+                value={form.categoryId}
+                onChange={(event) => setForm({ ...form, categoryId: event.target.value })}
+              >
+                <option value="">Uncategorised</option>
+                {form.categoryId && !categoriesById.has(form.categoryId) && (
+                  <option value={form.categoryId}>Archived category</option>
+                )}
+                {categories.data?.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <Field label="Date">
+            <Input
+              required
+              type="date"
+              value={form.occurredOn}
+              onChange={(event) => setForm({ ...form, occurredOn: event.target.value })}
+            />
+          </Field>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={closeForm}>
+              Cancel
+            </Button>
+            <Button disabled={save.isPending} type="submit">
+              {save.isPending ? 'Saving…' : editingId ? 'Save changes' : 'Add transaction'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </section>
   );
 }

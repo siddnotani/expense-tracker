@@ -10,7 +10,7 @@ export default function ErrorBanner({ error }: ErrorBannerProps) {
     error instanceof ApiError ? error.message : 'Something went wrong. Please try again.';
   return (
     <div
-      className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+      className="rounded-lg border border-expense-200 bg-expense-50 px-4 py-3 text-sm text-expense-800"
       role="alert"
     >
       {detail}
