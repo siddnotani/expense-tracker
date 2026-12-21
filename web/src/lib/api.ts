@@ -254,10 +254,6 @@ export function updateCategory(id: string, input: UpdateCategoryRequest): Promis
   return api<Category>(`/api/categories/${id}`, { method: 'PATCH', body: input }).then(required);
 }
 
-export function archiveCategory(id: string): Promise<void> {
-  return api<void>(`/api/categories/${id}`, { method: 'DELETE' }).then(() => undefined);
-}
-
 export function listBudgets(period: string): Promise<Budget[]> {
   return api<Budget[]>(`/api/budgets?period=${encodeURIComponent(period)}`).then(required);
 }
