@@ -65,10 +65,6 @@ public class MonthlyBudget {
         return category;
     }
 
-    public LocalDate getPeriod() {
-        return period;
-    }
-
     public long getAmountMinor() {
         return Money.toMinorUnits(amount);
     }
