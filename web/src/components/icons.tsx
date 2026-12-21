@@ -115,10 +115,3 @@ export const WalletIcon = (props: IconProps) => (
     <path d="M16 13.5h.01" />
   </Icon>
 );
-
-export const InboxIcon = (props: IconProps) => (
-  <Icon {...props}>
-    <path d="M3 13 5.5 5.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Z" />
-    <path d="M3 13h5l1 3h6l1-3h5" />
-  </Icon>
-);
