@@ -266,10 +266,6 @@ export function upsertBudget(input: UpsertBudgetRequest): Promise<Budget> {
   return api<Budget>('/api/budgets', { method: 'PUT', body: input }).then(required);
 }
 
-export function deleteBudget(id: string): Promise<void> {
-  return api<void>(`/api/budgets/${id}`, { method: 'DELETE' }).then(() => undefined);
-}
-
 export function copyBudgets(input: CopyBudgetsRequest): Promise<void> {
   return api<void>('/api/budgets/copy', { method: 'POST', body: input }).then(() => undefined);
 }
