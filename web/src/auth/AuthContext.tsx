@@ -38,7 +38,7 @@ async function getMe(): Promise<User | null> {
   }
 }
 
-export function useMe() {
+function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: getMe, retry: false });
 }
 
