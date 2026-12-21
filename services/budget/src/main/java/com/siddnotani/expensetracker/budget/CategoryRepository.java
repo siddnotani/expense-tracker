@@ -10,6 +10,4 @@ public interface CategoryRepository extends JpaRepository<Category, UUID> {
     List<Category> findByUserIdOrderByNameAsc(UUID userId);
 
     Optional<Category> findByUserIdAndId(UUID userId, UUID id);
-
-    boolean existsByUserIdAndNameIgnoreCase(UUID userId, String name);
 }
