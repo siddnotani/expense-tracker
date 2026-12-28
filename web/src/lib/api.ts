@@ -136,7 +136,7 @@ export type Budget = {
   amountMinor: number;
 };
 
-export type ProgressCategory = {
+type ProgressCategory = {
   categoryId: string | null;
   categoryName: string;
   budgetedMinor: number;
