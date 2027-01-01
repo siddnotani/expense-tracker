@@ -26,6 +26,7 @@
     <jjwt.version>0.12.6</jjwt.version>
     <springdoc.version>2.6.0</springdoc.version>
     <testcontainers.version>1.21.4</testcontainers.version>
+    <tomcat.version>10.1.63</tomcat.version>
   </properties>
   <dependencyManagement>
     <dependencies>
